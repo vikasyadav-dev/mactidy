@@ -43,7 +43,7 @@ Nothing else needs installing: no `pip install` and no Homebrew.
 
 ```bash
 cd ~
-git clone https://github.com/vikas-appdev/mactidy.git
+git clone https://github.com/vikasyadav-dev/mactidy.git
 ```
 
 **Option B: without git.** On the GitHub page click **Code › Download ZIP**,
