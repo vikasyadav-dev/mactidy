@@ -2,6 +2,16 @@
 
 **See what is eating your Mac's disk and RAM, then fix it in a few clicks.**
 
+![macOS](https://img.shields.io/badge/macOS-11%2B-black?logo=apple)
+![Python](https://img.shields.io/badge/python-3.9%2B-3776AB?logo=python&logoColor=white)
+![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
+![License](https://img.shields.io/badge/license-MIT-blue)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
+  <img alt="MacTidy overview: free disk space, memory pressure, drives, and the biggest space hogs" src="docs/screenshots/overview.png">
+</picture>
+
 Finder doesn't tell you which folder is taking up space, and Activity Monitor
 shows a wall of processes with names like "Google Chrome Helper (Renderer)".
 MacTidy shows both in one simple page:
@@ -24,6 +34,46 @@ MacTidy shows both in one simple page:
   marked **Close?**, and you can quit them from the list.
 
 No install, no dependencies, no accounts, nothing leaves your Mac.
+
+```bash
+git clone https://github.com/vikasyadav-dev/mactidy.git && python3 mactidy/mactidy.py
+```
+
+## A quick tour
+
+### Folders by size
+
+Your home folder, biggest first. Click any folder to go inside it. Items with a
+🔒 hold app data or are core folders, so MacTidy won't move them.
+
+![Folders sorted by size, with size bars and a share of the total](docs/screenshots/folders.png)
+
+### Big files you haven't opened in a while
+
+Here filtered to files over 100 MB that haven't been opened in 6 months. Tick
+the ones you want off your Mac.
+
+![Big files filtered by "not opened in 6 months", four selected](docs/screenshots/big-files.png)
+
+### Move them to a drive, safely
+
+Pick a drive, and choose what happens to the originals. Drives that can't take
+files, such as NTFS, are greyed out with an explanation.
+
+![Move dialog with a writable exFAT drive selected and a read-only NTFS drive explained](docs/screenshots/move-to-drive.png)
+
+### Find the apps eating your RAM
+
+Helper processes are grouped under their app. Big apps that are sitting idle are
+marked **Close?**.
+
+![Apps sorted by memory, with memory pressure, a usage chart, and Quit buttons](docs/screenshots/ram.png)
+
+### Always know where a file went
+
+Every move is listed here, and in `MacTidy-Offload/manifest.csv` on the drive.
+
+![History of files moved to an external drive](docs/screenshots/moved-files.png)
 
 ## Run it
 
@@ -109,6 +159,7 @@ history is kept in `~/.mactidy/`, so it isn't lost.
 | --- | --- |
 | `--port 9000` | Use another port, for example if 8765 is taken |
 | `--no-browser` | Don't open a browser tab automatically |
+| `--demo` | Show made-up sample data, to try MacTidy without scanning your Mac. Nothing is read, moved or quit |
 
 ### If something goes wrong
 
@@ -170,8 +221,9 @@ Finder's "Get Info".
 
 ## Contributing
 
-It's a single Python file (`mactidy.py`) and a single HTML page
-(`static/index.html`). Ideas that would be welcome:
+The app is one Python file (`mactidy.py`) and one HTML page
+(`static/index.html`). `demo.py` holds the sample data for demo mode. Ideas
+that would be welcome:
 
 - A treemap view
 - Finding duplicate files
@@ -179,6 +231,10 @@ It's a single Python file (`mactidy.py`) and a single HTML page
 - Packaging as a `.app` or Homebrew formula
 
 Open an issue or a pull request.
+
+The screenshots in `docs/screenshots/` are taken in demo mode
+(`python3 mactidy.py --demo`), so they show sample data rather than anyone's
+real files. Please keep it that way when you update them.
 
 ## License
 

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MacTidy</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%A7%B9%3C/text%3E%3C/svg%3E">
 <style>
 :root {
   --bg: #f6f7f9; --panel: #fff; --text: #1d1f23; --muted: #6b7280; --line: #e5e7eb;
@@ -64,7 +65,9 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 .note.bad { background: var(--bad-soft); }
 .note.info { background: var(--accent-soft); }
 .hidden { display: none !important; }
-.icon { width: 18px; text-align: center; display: inline-block; }
+.icon { width: 18px; height: 16px; display: inline-block; vertical-align: -3px; margin-right: 4px; color: var(--muted); }
+.icon svg { width: 16px; height: 16px; display: block; }
+.icon.folder { color: #60a5fa; }
 .actions button { padding: 3px 9px; font-size: 12.5px; }
 #toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 9px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 80vw; }
 #toast.show { opacity: .95; }
@@ -74,7 +77,7 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
 .vol { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; }
 .vol.sel { border-color: var(--accent); background: var(--accent-soft); }
 .vol.off { opacity: .65; cursor: not-allowed; }
-svg.spark { width: 100%; height: 60px; display: block; }
+svg.spark { width: 100%; height: 70px; display: block; }
 .progress { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: 8px; }
 .progress span { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s; }
 </style>
@@ -178,14 +181,21 @@ svg.spark { width: 100%; height: 60px; display: block; }
 
 <script>
 const TOKEN = "__MACTIDY_TOKEN__";
-let INFO = {}, VOLS = [], SCAN = {}, CUR = null, SEL = new Map(), BIG = [], MEM = null;
+let TOP_HTML = "", INFO = {}, VOLS = [], SCAN = {}, CUR = null, SEL = new Map(), BIG = [], MEM = null;
 
 const $ = id => document.getElementById(id);
 const J = x => esc(JSON.stringify(x));
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ICON = {
+  folder: '<span class="icon folder"><svg viewBox="0 0 16 16"><path fill="currentColor" d="M1.5 3.5A1.5 1.5 0 0 1 3 2h3.2l1.6 1.6H13A1.5 1.5 0 0 1 14.5 5v7A1.5 1.5 0 0 1 13 13.5H3A1.5 1.5 0 0 1 1.5 12z"/></svg></span>',
+  file: '<span class="icon"><svg viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.3" d="M4 1.5h5.5L13 5v9.5H4zM9.5 1.5V5H13"/></svg></span>',
+  drive: '<span class="icon"><svg viewBox="0 0 16 16"><rect x="1.5" y="4" width="13" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="11.5" cy="8" r="1" fill="currentColor"/></svg></span>',
+};
+// Memory uses binary units like macOS does (16 GB of RAM, not 17.2 GB).
+function humanMem(n) { n = Number(n)||0; return n >= 1024**3 ? (n/1024**3).toFixed(n >= 10*1024**3 ? 1 : 2)+" GB" : (n/1024**2).toFixed(0)+" MB"; }
 function human(n) { const u=["B","KB","MB","GB","TB"]; let i=0; n=Number(n)||0; while (Math.abs(n)>=1000 && i<u.length-1) { n/=1000; i++; } return (i?n.toFixed(n<10?2:1):n.toFixed(0))+" "+u[i]; }
 function ago(t) { if (!t) return ""; const d=(Date.now()/1000-t)/86400; if (d<1) return "today"; if (d<2) return "yesterday"; if (d<60) return Math.floor(d)+" days ago"; if (d<730) return Math.floor(d/30)+" months ago"; return Math.floor(d/365)+" years ago"; }
-function short(p) { return INFO.home && p.startsWith(INFO.home) ? "~"+p.slice(INFO.home.length) : p; }
+function short(p) { if (!p) return ""; if (p === INFO.home) return "your home folder"; return INFO.home && p.startsWith(INFO.home + "/") ? "~"+p.slice(INFO.home.length) : p; }
 function toast(msg, ms=3500) { const t=$("toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("show"), ms); }
 async function api(path, body) {
   const opt = { headers: {"X-MacTidy-Token": TOKEN} };
@@ -198,6 +208,8 @@ async function api(path, body) {
 // ---------- tabs ----------
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
 function showTab(name) {
+  if (!$("tab-"+name)) name = "overview";
+  history.replaceState(null, "", "#"+name);
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab===name));
   document.querySelectorAll("main > section").forEach(s => s.classList.toggle("hidden", s.id!=="tab-"+name));
   if (name==="ram") loadMemory(true);
@@ -214,18 +226,28 @@ async function loadVolumes() {
     $("ov-disk").innerHTML = `<h2>Storage</h2>
       <div class="big">${human(internal.free)} <span class="muted" style="font-size:15px;font-weight:400">free of ${human(internal.total)}</span></div>
       <div class="meter" style="margin-top:10px"><span style="width:${pct}%;background:${pct>90?'var(--bad)':pct>75?'var(--warn)':'var(--accent)'}"></span></div>
-      ${pct>90?'<div class="note bad">Your disk is almost full. macOS slows down when free space is low.</div>':''}`;
+      ${pct>90?'<div class="note bad">Your disk is almost full. macOS slows down when free space is low.</div>':''}
+      <div id="ov-top">${TOP_HTML}</div>`;
   }
   $("ov-vols").innerHTML = VOLS.map(v => {
     const pct = v.used/v.total*100;
     const badge = v.internal ? '<span class="pill info">This Mac</span>' : v.writable ? '<span class="pill good">Writable</span>' : '<span class="pill bad">Read-only</span>';
-    return `<div style="margin-bottom:14px"><div class="row"><b>💽 ${esc(v.name)}</b> ${badge} <span class="small muted">${esc(v.fstype)}</span><span class="spacer"></span>
+    return `<div style="margin-bottom:14px"><div class="row"><b>${ICON.drive}${esc(v.name)}</b> ${badge} <span class="small muted">${esc(v.fstype)}</span><span class="spacer"></span>
       <span class="small">${human(v.free)} free of ${human(v.total)}</span></div>
       <div class="meter" style="margin-top:6px;height:8px"><span style="width:${pct}%;background:var(--accent)"></span></div>
       ${v.note?`<div class="note ${v.writable?'warn':'bad'}">${esc(v.note)}</div>`:''}</div>`;
   }).join("") || '<div class="muted">No drives found.</div>';
 }
 
+async function renderTopFolders() {
+  const d = await api("/api/list?path="+encodeURIComponent(SCAN.root));
+  const items = d.items.slice(0, 6), max = items.length ? items[0].size : 1;
+  TOP_HTML = `<h2 style="margin-top:18px">Biggest in ${esc(short(SCAN.root))}</h2><table><tbody>${items.map(it=>`<tr>
+    <td class="name">${it.type==="folder"?ICON.folder:ICON.file}<span class="link" onclick='${it.type==="folder"?`openFolder(${J(it.path)})`:`reveal(${J(it.path)})`}'>${esc(it.name)}</span></td>
+    <td><div class="sizebar" style="width:120px"><span style="width:${it.size/max*100}%"></span></div></td>
+    <td class="num"><b>${human(it.size)}</b></td></tr>`).join("")}</tbody></table>`;
+  if ($("ov-top")) $("ov-top").innerHTML = TOP_HTML;
+}
 function renderInsights(data) {
   const ins = data.insights, cats = data.categories.filter(c => c.size>0);
   const tot = cats.reduce((a,c)=>a+c.size,0) || 1;
@@ -265,7 +287,7 @@ async function pollScan() {
     if ($("tab-disk").classList.contains("hidden")===false) $("listing").innerHTML = '<div class="muted">Scanning… results appear when done.</div><div class="progress"><span style="width:100%;opacity:.4"></span></div>';
     setTimeout(pollScan, 700);
   } else if (SCAN.state === "done" || SCAN.state === "cancelled") {
-    renderInsights(await api("/api/insights"));
+    renderInsights(await api("/api/insights")); renderTopFolders();
     BIG = await api("/api/bigfiles"); fillCats();
     if (!CUR) openFolder(SCAN.root, false);
   }
@@ -281,13 +303,13 @@ async function openFolder(path, switchTab = true) {
   const root = SCAN.root || "/"; const parts = [];
   let p = data.path;
   while (p && p.length >= root.length) { parts.unshift(p); if (p===root) break; p = p.slice(0, p.lastIndexOf("/")) || "/"; }
-  $("crumbs").innerHTML = parts.map((x,i)=> i===parts.length-1 ? `<b>${esc(i===0?short(x):x.split("/").pop())}</b>` :
-      `<span class="link" onclick='openFolder(${J(x)})'>${esc(i===0?short(x):x.split("/").pop())}</span> <span class="muted">›</span>`).join(" ")
+  $("crumbs").innerHTML = parts.map((x,i)=> i===parts.length-1 ? `<b>${esc(i===0?(x===INFO.home?"Home folder":short(x)):x.split("/").pop())}</b>` :
+      `<span class="link" onclick='openFolder(${J(x)})'>${esc(i===0?(x===INFO.home?"Home folder":short(x)):x.split("/").pop())}</span> <span class="muted">›</span>`).join(" ")
     + `<span class="spacer"></span><span class="muted">${human(data.size)}</span>`;
   const max = data.items.length ? data.items[0].size : 1;
   let rows = data.items.map(it => `<tr>
     <td style="width:26px">${selBox(it.path, it.size)}</td>
-    <td class="name">${it.type==="folder"?`<span class="icon">📁</span> <span class="link" onclick='openFolder(${J(it.path)})'>${esc(it.name)}</span>`:`<span class="icon">📄</span> ${esc(it.name)}`}</td>
+    <td class="name">${it.type==="folder"?`${ICON.folder}<span class="link" onclick='openFolder(${J(it.path)})'>${esc(it.name)}</span>`:`${ICON.file}${esc(it.name)}`}</td>
     <td><div class="sizebar"><span style="width:${Math.max(1,it.size/max*100)}%"></span></div></td>
     <td class="num"><b>${human(it.size)}</b></td>
     <td class="num small muted">${it.size/(data.size||1)*100>=1?(it.size/data.size*100).toFixed(0)+"%":"<1%"}</td>
@@ -355,7 +377,7 @@ async function openMove() {
     <h3 style="font-size:14px">Choose a drive</h3>
     ${ext.length ? ext.map(v=>{ const ok = v.writable && v.free>total;
       return `<div class="vol ${ok?"":"off"} ${v.path===MOVE_DEST?"sel":""}" data-p="${esc(v.path)}" ${ok?`onclick="pickVol(this)"`:""}>
-        <div class="row"><b>💽 ${esc(v.name)}</b><span class="small muted">${esc(v.fstype)}</span><span class="spacer"></span><span class="small">${human(v.free)} free</span></div>
+        <div class="row"><b>${ICON.drive}${esc(v.name)}</b><span class="small muted">${esc(v.fstype)}</span><span class="spacer"></span><span class="small">${human(v.free)} free</span></div>
         ${!v.writable?`<div class="small" style="color:var(--bad);margin-top:4px">${esc(v.note)}</div>`:v.free<=total?`<div class="small" style="color:var(--bad)">Not enough free space</div>`:""}</div>`;}).join("")
       : '<div class="note warn">No external drive is plugged in.</div>'}
     <h3 style="font-size:14px">After copying, the originals on this Mac should be…</h3>
@@ -400,13 +422,13 @@ function memBar(s) {
     <span style="width:${s.wired/t*100}%;background:#f59e0b" title="System (wired)"></span>
     <span style="width:${s.compressed/t*100}%;background:#a855f7" title="Compressed"></span>
     <span style="width:${Math.min(s.cached,t-s.used)/t*100}%;background:#94a3b8;opacity:.5" title="Cached files"></span></div>
-    <div class="legend"><span><i style="background:#3b82f6"></i>Apps ${human(s.app)}</span><span><i style="background:#f59e0b"></i>System ${human(s.wired)}</span>
-    <span><i style="background:#a855f7"></i>Compressed ${human(s.compressed)}</span><span><i style="background:#94a3b8"></i>Cached (reusable) ${human(s.cached)}</span></div>`;
+    <div class="legend"><span><i style="background:#3b82f6"></i>Apps ${humanMem(s.app)}</span><span><i style="background:#f59e0b"></i>System ${humanMem(s.wired)}</span>
+    <span><i style="background:#a855f7"></i>Compressed ${humanMem(s.compressed)}</span><span><i style="background:#94a3b8"></i>Cached (reusable) ${humanMem(s.cached)}</span></div>`;
 }
 function pressureNote(s) {
   const swapBad = s.swap_used > s.total*0.25;
   if (s.pressure==="critical") return `<div class="note bad"><b>Memory pressure is critical.</b> Your Mac is very short on RAM and is slowing down. Quit some apps below.</div>`;
-  if (s.pressure==="warning" || swapBad) return `<div class="note warn"><b>Your Mac is running low on RAM.</b> It's using ${human(s.swap_used)} of disk as overflow (swap), which is slow. Quitting idle apps marked <span class="pill warn">Close?</span> will help.</div>`;
+  if (s.pressure==="warning" || swapBad) return `<div class="note warn"><b>Your Mac is running low on RAM.</b> It's using ${humanMem(s.swap_used)} of disk as overflow (swap), which is slow. Quitting idle apps marked <span class="pill warn">Close?</span> will help.</div>`;
   return `<div class="note info">Memory is fine. macOS uses spare RAM for caching, so "used" looking high is normal.</div>`;
 }
 function renderMemOverview() {
@@ -414,23 +436,30 @@ function renderMemOverview() {
   const pill = {normal:"good",warning:"warn",critical:"bad"}[s.pressure];
   const top = MEM.apps.filter(a=>a.mine).slice(0,5);
   $("ov-ram").innerHTML = `<div class="row"><h2 style="margin:0">Memory</h2><span class="pill ${pill}">Pressure: ${s.pressure}</span></div>
-    <div class="big" style="margin-top:8px">${human(s.used)} <span class="muted" style="font-size:15px;font-weight:400">used of ${human(s.total)}</span></div>
+    <div class="big" style="margin-top:8px">${humanMem(s.used)} <span class="muted" style="font-size:15px;font-weight:400">used of ${humanMem(s.total)}</span></div>
     ${memBar(s)}${pressureNote(s)}
-    <div class="small" style="margin-top:12px">${top.map(a=>`<div class="row"><span>${esc(a.name)}</span><span class="spacer"></span><b>${human(a.mem)}</b></div>`).join("")}</div>
+    <div class="small" style="margin-top:12px">${top.map(a=>`<div class="row"><span>${esc(a.name)}</span><span class="spacer"></span><b>${humanMem(a.mem)}</b></div>`).join("")}</div>
     <button class="btn" style="margin-top:10px" onclick="showTab('ram')">See all apps →</button>`;
 }
 function spark(hist, total) {
   if (hist.length < 2) return "";
-  const w=600, h=60, t0=hist[0].t, t1=hist[hist.length-1].t||t0+1;
-  const pts = hist.map(p=>`${((p.t-t0)/(t1-t0||1)*w).toFixed(1)},${(h-p.used/total*h).toFixed(1)}`).join(" ");
-  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
-    <div class="small muted">Memory used since MacTidy opened</div>`;
+  const w=600, h=70, t0=hist[0].t, t1=hist[hist.length-1].t||t0+1;
+  const vals = hist.map(p=>p.used), pad = total*0.04;
+  const lo = Math.max(0, Math.min(...vals)-pad), hi = Math.min(total, Math.max(...vals)+pad) || 1;
+  const xy = hist.map(p=>[((p.t-t0)/(t1-t0||1)*w).toFixed(1), (h-(p.used-lo)/(hi-lo||1)*h).toFixed(1)]);
+  const line = xy.map(p=>p.join(",")).join(" ");
+  const mins = Math.max(1, Math.round((t1-t0)/60));
+  return `<div class="row small muted" style="margin-bottom:4px"><span>Memory used, last ${mins} min</span><span class="spacer"></span>
+      <span>low ${humanMem(Math.min(...vals))} · now ${humanMem(vals[vals.length-1])} · high ${humanMem(Math.max(...vals))}</span></div>
+    <svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+      <polygon points="0,${h} ${line} ${w},${h}" fill="var(--accent)" opacity=".12"/>
+      <polyline points="${line}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
 }
 function renderMemTab() {
   const s = MEM.summary;
   $("ram-summary").innerHTML = `<div class="row"><h2 style="margin:0">Memory</h2><span class="pill ${({normal:"good",warning:"warn",critical:"bad"})[s.pressure]}">Pressure: ${s.pressure}</span>
-      <span class="spacer"></span><span class="small muted">Swap used: ${human(s.swap_used)}</span></div>
-    <div class="big" style="margin:8px 0">${human(s.used)} <span class="muted" style="font-size:15px;font-weight:400">of ${human(s.total)}</span></div>
+      <span class="spacer"></span><span class="small muted">Swap used: ${humanMem(s.swap_used)}</span></div>
+    <div class="big" style="margin:8px 0">${humanMem(s.used)} <span class="muted" style="font-size:15px;font-weight:400">of ${humanMem(s.total)}</span></div>
     ${memBar(s)}${pressureNote(s)}<div style="margin-top:14px">${spark(MEM.history, s.total)}</div>`;
   const mine = $("ram-mine").checked;
   const apps = MEM.apps.filter(a => !mine || a.mine);
@@ -438,7 +467,7 @@ function renderMemTab() {
   $("ram-apps").innerHTML = `<table><thead><tr><th>App</th><th></th><th class="num">Memory</th><th class="num">CPU</th><th class="num">Processes</th><th></th></tr></thead><tbody>
     ${apps.map(a=>`<tr><td class="name"><b>${esc(a.name)}</b> ${a.suggest?'<span class="pill warn">Close?</span>':""}</td>
       <td><div class="sizebar"><span style="width:${a.mem/max*100}%"></span></div></td>
-      <td class="num"><b>${human(a.mem)}</b></td><td class="num small">${a.cpu}%</td><td class="num small muted">${a.count}</td>
+      <td class="num"><b>${humanMem(a.mem)}</b></td><td class="num small">${a.cpu}%</td><td class="num small muted">${a.count}</td>
       <td class="num actions">${a.can_quit?`<button class="btn" onclick='quitApp(${J(a)}, false)'>Quit</button>
         <button class="btn danger" title="Force quit: unsaved work is lost" onclick='quitApp(${J(a)}, true)'>Force</button>`:'<span class="small muted">system</span>'}</td></tr>`).join("")}</tbody></table>`;
   $("ram-updated").textContent = "Updated " + new Date(MEM.time*1000).toLocaleTimeString();
@@ -467,8 +496,10 @@ async function loadHistory() {
   $("scan-root").value = INFO.home;
   loadVolumes(); loadMemory();
   setInterval(() => { if (!document.hidden) loadMemory(); }, 5000);
+  if (INFO.demo) $("tabs").insertAdjacentHTML("afterend", '<span class="pill warn" title="Sample data: nothing on this Mac is read, moved or quit">Demo mode</span>');
   const st = await api("/api/scan/status");
-  if (st.state !== "idle") pollScan();
+  if (st.state !== "idle") await pollScan();
+  if (location.hash.length > 1) showTab(location.hash.slice(1));
 })();
 </script>
 </body>

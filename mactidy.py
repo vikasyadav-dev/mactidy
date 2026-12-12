@@ -326,6 +326,19 @@ SCANNER = Scanner()
 # Volumes and moving files to a drive
 # --------------------------------------------------------------------------
 
+def volume_note(fstype, writable):
+    """Plain-language warning for drives that can't take files."""
+    if fstype == "ntfs" and not writable:
+        return ("NTFS drive: macOS can read it but cannot write to it. To move files here, "
+                "back up its contents and reformat it as exFAT (works on Mac and Windows) "
+                "in Disk Utility, or install an NTFS driver.")
+    if not writable:
+        return "This drive is read-only."
+    if fstype in ("msdos", "fat32"):
+        return "FAT32 drive: files larger than 4 GB can't be copied. exFAT has no such limit."
+    return ""
+
+
 def volumes():
     mounts = {}
     try:
@@ -365,15 +378,7 @@ def volumes():
         fstype = info.get("fstype", "?")
         opts = info.get("options", [])
         writable = "read-only" not in opts and os.access(p, os.W_OK)
-        note = ""
-        if fstype == "ntfs" and not writable:
-            note = ("NTFS drive: macOS can read it but cannot write to it. To move files here, "
-                    "back up its contents and reformat it as exFAT (works on Mac and Windows) "
-                    "in Disk Utility, or install an NTFS driver.")
-        elif not writable:
-            note = "This drive is read-only."
-        elif fstype in ("msdos", "fat32"):
-            note = "FAT32 drive: files larger than 4 GB can't be copied. exFAT has no such limit."
+        note = volume_note(fstype, writable)
         vols.append({"path": p, "name": name, "internal": False, "total": du.total,
                      "used": du.total - du.free, "free": du.free, "fstype": fstype,
                      "writable": writable, "note": note})
@@ -724,6 +729,7 @@ def quit_app(pids, bundle, name, force):
 # --------------------------------------------------------------------------
 
 TOKEN = secrets.token_urlsafe(24)
+DEMO = None  # set by --demo: serves sample data instead of your Mac's
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -759,6 +765,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, {"error": "not found"})
         if self.headers.get("X-MacTidy-Token") != TOKEN:
             return self._send(403, {"error": "bad token"})
+        if DEMO:
+            res = DEMO.get(u.path, q)
+            return self._send(200, res) if res is not None else self._send(404, {"error": "not found"})
         try:
             if u.path == "/api/info":
                 return self._send(200, {"home": HOME, "version": VERSION, "user": os.path.basename(HOME)})
@@ -791,6 +800,9 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._send(400, {"error": "bad json"})
         path = urlparse(self.path).path
+        if DEMO:
+            res = DEMO.post(path, body)
+            return self._send(200, res) if res is not None else self._send(404, {"error": "not found"})
         try:
             if path == "/api/scan":
                 root = os.path.normpath(os.path.expanduser(body.get("root") or HOME))
@@ -827,7 +839,15 @@ def main():
     ap = argparse.ArgumentParser(description="MacTidy: disk and RAM helper for macOS")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--demo", action="store_true",
+                    help="show made-up sample data; reads, moves and quits nothing")
     args = ap.parse_args()
+    if args.demo:
+        global DEMO
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import demo
+        DEMO = demo.Demo(volume_note, VERSION)
+        print("Demo mode: showing sample data. Nothing on this Mac is read, moved or quit.")
     if sys.platform != "darwin":
         print("Note: MacTidy is built for macOS; RAM and drive features won't work here.")
     server = None
