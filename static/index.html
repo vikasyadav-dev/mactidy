@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MacTidy</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #fff; --text: #1d1f23; --muted: #6b7280; --line: #e5e7eb;
+  --accent: #2563eb; --accent-soft: #dbeafe; --warn: #d97706; --warn-soft: #fef3c7;
+  --bad: #dc2626; --bad-soft: #fee2e2; --good: #16a34a; --good-soft: #dcfce7; --bar: #93c5fd;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111317; --panel: #1a1d23; --text: #e8eaed; --muted: #9aa0a6; --line: #2c3038;
+    --accent: #60a5fa; --accent-soft: #1e3a5f; --warn: #fbbf24; --warn-soft: #3d2f0b;
+    --bad: #f87171; --bad-soft: #3f1a1a; --good: #4ade80; --good-soft: #143222; --bar: #2b5da8;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+header { display: flex; align-items: center; gap: 24px; padding: 14px 24px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+header h1 { font-size: 17px; margin: 0; }
+nav { display: flex; gap: 4px; }
+nav button { background: none; border: 0; padding: 7px 12px; border-radius: 7px; color: var(--muted); font: inherit; cursor: pointer; }
+nav button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+main { max-width: 1120px; margin: 0 auto; padding: 22px 24px 60px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; margin-bottom: 18px; }
+.card h2 { font-size: 15px; margin: 0 0 12px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
+.muted { color: var(--muted); }
+.small { font-size: 12.5px; }
+.big { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.spacer { flex: 1; }
+button.btn, select, input[type=text], input[type=number] { font: inherit; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+button.btn { cursor: pointer; }
+button.btn:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+button.danger { color: var(--bad); }
+button:disabled { opacity: .5; cursor: default; }
+.meter { height: 12px; border-radius: 6px; background: var(--line); overflow: hidden; display: flex; }
+.meter > span { display: block; height: 100%; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; font-size: 12.5px; color: var(--muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+tr:last-child td { border-bottom: 0; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.name { max-width: 460px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link { color: var(--accent); cursor: pointer; }
+.sizebar { position: relative; width: 140px; height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; }
+.sizebar span { position: absolute; inset: 0 auto 0 0; background: var(--bar); }
+.crumbs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 10px; }
+.crumbs span.link:hover { text-decoration: underline; }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 11.5px; font-weight: 600; }
+.pill.warn { background: var(--warn-soft); color: var(--warn); }
+.pill.bad { background: var(--bad-soft); color: var(--bad); }
+.pill.good { background: var(--good-soft); color: var(--good); }
+.pill.info { background: var(--accent-soft); color: var(--accent); }
+.note { border-radius: 8px; padding: 10px 12px; margin-top: 10px; font-size: 13px; }
+.note.warn { background: var(--warn-soft); }
+.note.bad { background: var(--bad-soft); }
+.note.info { background: var(--accent-soft); }
+.hidden { display: none !important; }
+.icon { width: 18px; text-align: center; display: inline-block; }
+.actions button { padding: 3px 9px; font-size: 12.5px; }
+#toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 9px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 80vw; }
+#toast.show { opacity: .95; }
+.selbar { position: sticky; bottom: 14px; background: var(--panel); border: 1px solid var(--accent); border-radius: 12px; padding: 12px 16px; box-shadow: 0 6px 20px rgba(0,0,0,.12); }
+dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text); padding: 22px; width: min(560px, 92vw); }
+dialog::backdrop { background: rgba(0,0,0,.35); }
+.vol { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; }
+.vol.sel { border-color: var(--accent); background: var(--accent-soft); }
+.vol.off { opacity: .65; cursor: not-allowed; }
+svg.spark { width: 100%; height: 60px; display: block; }
+.progress { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: 8px; }
+.progress span { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🧹 MacTidy</h1>
+  <nav id="tabs">
+    <button data-tab="overview" class="on">Overview</button>
+    <button data-tab="disk">Folders</button>
+    <button data-tab="big">Big files</button>
+    <button data-tab="ram">RAM &amp; apps</button>
+    <button data-tab="history">Moved files</button>
+  </nav>
+</header>
+<main>
+
+<!-- OVERVIEW -->
+<section id="tab-overview">
+  <div class="grid">
+    <div class="card" id="ov-disk"><h2>Storage</h2><div class="muted">Loading…</div></div>
+    <div class="card" id="ov-ram"><h2>Memory</h2><div class="muted">Loading…</div></div>
+  </div>
+  <div class="card">
+    <div class="row"><h2 style="margin:0">Drives</h2><span class="spacer"></span><button class="btn" onclick="loadVolumes()">Refresh</button></div>
+    <div id="ov-vols" style="margin-top:12px"></div>
+  </div>
+  <div class="card" id="ov-insights">
+    <h2>Where your space goes</h2>
+    <div class="muted">Scan your home folder to see what's taking space.</div>
+    <button class="btn primary" style="margin-top:10px" onclick="startScan()">Scan my home folder</button>
+  </div>
+</section>
+
+<!-- FOLDERS -->
+<section id="tab-disk" class="hidden">
+  <div class="card">
+    <div class="row">
+      <input type="text" id="scan-root" style="flex:1;min-width:260px" placeholder="Folder to scan">
+      <button class="btn primary" id="scan-btn" onclick="startScan(document.getElementById('scan-root').value)">Scan</button>
+      <button class="btn hidden" id="cancel-btn" onclick="api('/api/scan/cancel',{})">Stop</button>
+    </div>
+    <div id="scan-status" class="small muted" style="margin-top:8px"></div>
+  </div>
+  <div class="card" id="browser">
+    <div class="crumbs" id="crumbs"></div>
+    <div id="listing"><div class="muted">Run a scan to browse folders by size.</div></div>
+  </div>
+</section>
+
+<!-- BIG FILES -->
+<section id="tab-big" class="hidden">
+  <div class="card">
+    <div class="row">
+      <label>Type <select id="bf-cat"><option value="">All</option></select></label>
+      <label>Not opened in <select id="bf-age">
+        <option value="0">any time</option><option value="30">1 month</option><option value="90">3 months</option>
+        <option value="180">6 months</option><option value="365">1 year</option></select></label>
+      <label>At least <select id="bf-min">
+        <option value="10">10 MB</option><option value="100" selected>100 MB</option><option value="500">500 MB</option><option value="1000">1 GB</option></select></label>
+      <span class="spacer"></span><span id="bf-total" class="muted small"></span>
+    </div>
+  </div>
+  <div class="card"><div id="bf-list"><div class="muted">Run a scan first.</div></div></div>
+</section>
+
+<!-- RAM -->
+<section id="tab-ram" class="hidden">
+  <div class="card" id="ram-summary"><div class="muted">Loading…</div></div>
+  <div class="card">
+    <div class="row"><h2 style="margin:0">Apps by memory</h2><span class="spacer"></span>
+      <label class="small muted"><input type="checkbox" id="ram-mine" checked> Only my apps</label>
+      <span class="small muted" id="ram-updated"></span></div>
+    <p class="small muted" style="margin:6px 0 10px">Helpers are grouped under their app (all Chrome tabs count as Chrome).
+      <span class="pill warn">Close?</span> marks apps that use a lot of memory but are sitting idle.</p>
+    <div id="ram-apps"></div>
+  </div>
+</section>
+
+<!-- HISTORY -->
+<section id="tab-history" class="hidden">
+  <div class="card">
+    <h2>Files moved to drives</h2>
+    <p class="small muted">Every move is also recorded in <code>MacTidy-Offload/manifest.csv</code> on the drive itself.</p>
+    <div id="history"></div>
+  </div>
+</section>
+
+<div class="selbar hidden" id="selbar">
+  <div class="row"><b id="sel-count"></b><span class="muted" id="sel-size"></span><span class="spacer"></span>
+    <button class="btn" onclick="clearSel()">Clear</button>
+    <button class="btn primary" onclick="openMove()">Move to drive…</button></div>
+</div>
+</main>
+
+<dialog id="move-dlg">
+  <h2 style="margin-top:0">Move to an external drive</h2>
+  <div id="move-body"></div>
+</dialog>
+<div id="toast"></div>
+
+<script>
+const TOKEN = "__MACTIDY_TOKEN__";
+let INFO = {}, VOLS = [], SCAN = {}, CUR = null, SEL = new Map(), BIG = [], MEM = null;
+
+const $ = id => document.getElementById(id);
+const J = x => esc(JSON.stringify(x));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function human(n) { const u=["B","KB","MB","GB","TB"]; let i=0; n=Number(n)||0; while (Math.abs(n)>=1000 && i<u.length-1) { n/=1000; i++; } return (i?n.toFixed(n<10?2:1):n.toFixed(0))+" "+u[i]; }
+function ago(t) { if (!t) return ""; const d=(Date.now()/1000-t)/86400; if (d<1) return "today"; if (d<2) return "yesterday"; if (d<60) return Math.floor(d)+" days ago"; if (d<730) return Math.floor(d/30)+" months ago"; return Math.floor(d/365)+" years ago"; }
+function short(p) { return INFO.home && p.startsWith(INFO.home) ? "~"+p.slice(INFO.home.length) : p; }
+function toast(msg, ms=3500) { const t=$("toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("show"), ms); }
+async function api(path, body) {
+  const opt = { headers: {"X-MacTidy-Token": TOKEN} };
+  if (body !== undefined) { opt.method="POST"; opt.body=JSON.stringify(body); opt.headers["Content-Type"]="application/json"; }
+  const r = await fetch(path, opt); const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+// ---------- tabs ----------
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+function showTab(name) {
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab===name));
+  document.querySelectorAll("main > section").forEach(s => s.classList.toggle("hidden", s.id!=="tab-"+name));
+  if (name==="ram") loadMemory(true);
+  if (name==="history") loadHistory();
+  if (name==="big") renderBig();
+}
+
+// ---------- overview ----------
+async function loadVolumes() {
+  VOLS = await api("/api/volumes");
+  const internal = VOLS.find(v => v.internal);
+  if (internal) {
+    const pct = internal.used/internal.total*100;
+    $("ov-disk").innerHTML = `<h2>Storage</h2>
+      <div class="big">${human(internal.free)} <span class="muted" style="font-size:15px;font-weight:400">free of ${human(internal.total)}</span></div>
+      <div class="meter" style="margin-top:10px"><span style="width:${pct}%;background:${pct>90?'var(--bad)':pct>75?'var(--warn)':'var(--accent)'}"></span></div>
+      ${pct>90?'<div class="note bad">Your disk is almost full. macOS slows down when free space is low.</div>':''}`;
+  }
+  $("ov-vols").innerHTML = VOLS.map(v => {
+    const pct = v.used/v.total*100;
+    const badge = v.internal ? '<span class="pill info">This Mac</span>' : v.writable ? '<span class="pill good">Writable</span>' : '<span class="pill bad">Read-only</span>';
+    return `<div style="margin-bottom:14px"><div class="row"><b>💽 ${esc(v.name)}</b> ${badge} <span class="small muted">${esc(v.fstype)}</span><span class="spacer"></span>
+      <span class="small">${human(v.free)} free of ${human(v.total)}</span></div>
+      <div class="meter" style="margin-top:6px;height:8px"><span style="width:${pct}%;background:var(--accent)"></span></div>
+      ${v.note?`<div class="note ${v.writable?'warn':'bad'}">${esc(v.note)}</div>`:''}</div>`;
+  }).join("") || '<div class="muted">No drives found.</div>';
+}
+
+function renderInsights(data) {
+  const ins = data.insights, cats = data.categories.filter(c => c.size>0);
+  const tot = cats.reduce((a,c)=>a+c.size,0) || 1;
+  const colors = ["#3b82f6","#22c55e","#f59e0b","#a855f7","#ef4444","#14b8a6","#94a3b8"];
+  $("ov-insights").innerHTML = `<div class="row"><h2 style="margin:0">Where your space goes</h2><span class="spacer"></span>
+      <span class="small muted">Scanned ${esc(short(SCAN.root))} · ${human(SCAN.bytes)}</span>
+      <button class="btn" onclick="startScan(SCAN.root)">Rescan</button></div>
+    <div class="meter" style="margin-top:14px;height:16px">${cats.map((c,i)=>`<span title="${esc(c.name)}: ${human(c.size)}" style="width:${c.size/tot*100}%;background:${colors[i%colors.length]}"></span>`).join("")}</div>
+    <div class="legend">${cats.map((c,i)=>`<span><i style="background:${colors[i%colors.length]}"></i>${esc(c.name)} ${human(c.size)}</span>`).join("")}</div>
+    <h2 style="margin-top:20px">Usual suspects</h2>
+    ${ins.length ? `<table><tbody>${ins.map(x=>`<tr>
+      <td><b>${esc(x.label)}</b><div class="small muted">${esc(x.tip)}</div></td>
+      <td class="small muted name">${x.path?`<span class="link" onclick='openFolder(${J(x.path)})'>${esc(short(x.path))}</span>`:""}</td>
+      <td class="num"><b>${human(x.size)}</b></td></tr>`).join("")}</tbody></table>` : '<div class="muted">Nothing unusual found.</div>'}
+    <div class="row" style="margin-top:14px"><button class="btn primary" onclick="openFolder(SCAN.root)">Browse folders by size →</button>
+      <button class="btn" onclick="showTab('big')">See biggest files →</button></div>`;
+}
+
+// ---------- scanning ----------
+async function startScan(root) {
+  try { await api("/api/scan", {root: root || INFO.home}); }
+  catch (e) { return toast(e.message); }
+  showTab("disk"); CUR = null; $("crumbs").innerHTML = ""; pollScan();
+}
+async function pollScan() {
+  SCAN = await api("/api/scan/status");
+  const running = SCAN.state === "running";
+  $("scan-btn").disabled = running; $("cancel-btn").classList.toggle("hidden", !running);
+  if (SCAN.root && document.activeElement !== $("scan-root")) $("scan-root").value = SCAN.root;
+  let s = "";
+  if (running) s = `Scanning… ${SCAN.files.toLocaleString()} files, ${human(SCAN.bytes)} · <span class="name" style="display:inline-block;vertical-align:bottom;max-width:520px">${esc(short(SCAN.current))}</span>`;
+  else if (SCAN.state === "done" || SCAN.state === "cancelled")
+    s = `${SCAN.state==="cancelled"?"Stopped early. ":""}Scanned ${SCAN.files.toLocaleString()} files (${human(SCAN.bytes)}) in ${SCAN.elapsed}s.`;
+  if (SCAN.denied) s += ` <span title="${esc(SCAN.denied_samples.map(short).join('\n'))}">${SCAN.denied} folders were off-limits</span> — give your Terminal <b>Full Disk Access</b> in System Settings › Privacy &amp; Security to include them.`;
+  $("scan-status").innerHTML = s;
+  if (running) {
+    if ($("tab-disk").classList.contains("hidden")===false) $("listing").innerHTML = '<div class="muted">Scanning… results appear when done.</div><div class="progress"><span style="width:100%;opacity:.4"></span></div>';
+    setTimeout(pollScan, 700);
+  } else if (SCAN.state === "done" || SCAN.state === "cancelled") {
+    renderInsights(await api("/api/insights"));
+    BIG = await api("/api/bigfiles"); fillCats();
+    if (!CUR) openFolder(SCAN.root, false);
+  }
+}
+
+// ---------- folder browser ----------
+async function openFolder(path, switchTab = true) {
+  if (switchTab) showTab("disk");
+  let data;
+  try { data = await api("/api/list?path="+encodeURIComponent(path)); } catch(e) { return toast(e.message); }
+  CUR = data;
+  // breadcrumbs (from scan root)
+  const root = SCAN.root || "/"; const parts = [];
+  let p = data.path;
+  while (p && p.length >= root.length) { parts.unshift(p); if (p===root) break; p = p.slice(0, p.lastIndexOf("/")) || "/"; }
+  $("crumbs").innerHTML = parts.map((x,i)=> i===parts.length-1 ? `<b>${esc(i===0?short(x):x.split("/").pop())}</b>` :
+      `<span class="link" onclick='openFolder(${J(x)})'>${esc(i===0?short(x):x.split("/").pop())}</span> <span class="muted">›</span>`).join(" ")
+    + `<span class="spacer"></span><span class="muted">${human(data.size)}</span>`;
+  const max = data.items.length ? data.items[0].size : 1;
+  let rows = data.items.map(it => `<tr>
+    <td style="width:26px">${selBox(it.path, it.size)}</td>
+    <td class="name">${it.type==="folder"?`<span class="icon">📁</span> <span class="link" onclick='openFolder(${J(it.path)})'>${esc(it.name)}</span>`:`<span class="icon">📄</span> ${esc(it.name)}`}</td>
+    <td><div class="sizebar"><span style="width:${Math.max(1,it.size/max*100)}%"></span></div></td>
+    <td class="num"><b>${human(it.size)}</b></td>
+    <td class="num small muted">${it.size/(data.size||1)*100>=1?(it.size/data.size*100).toFixed(0)+"%":"<1%"}</td>
+    <td class="num small muted">${it.type==="folder"?it.files.toLocaleString()+" files":ago(it.atime)}</td>
+    <td class="num actions"><button class="btn" title="Show in Finder" onclick='reveal(${J(it.path)})'>Finder</button></td></tr>`).join("");
+  if (data.small_folders_bytes) rows += `<tr><td></td><td class="muted"><span class="icon">⋯</span> smaller folders</td><td></td><td class="num muted">${human(data.small_folders_bytes)}</td><td colspan=3></td></tr>`;
+  $("listing").innerHTML = data.items.length ? `<table><thead><tr><th></th><th>Name</th><th></th><th class="num">Size</th><th class="num">Share</th><th class="num">Files / last opened</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+    ${data.truncated?`<div class="small muted">…and ${data.truncated} smaller items</div>`:""}` : '<div class="muted">Empty folder.</div>';
+}
+async function reveal(path) { try { await api("/api/reveal", {path}); } catch(e) { toast(e.message); } }
+
+// ---------- selection ----------
+const PROTECTED = ["", "/Library", "/Desktop", "/Documents", "/Downloads", "/Movies", "/Music", "/Pictures", "/Public", "/Applications"];
+function movable(p) {
+  const h = INFO.home;
+  if (PROTECTED.some(x => p === h + x)) return false;
+  if (p.startsWith(h + "/Library/")) return false;
+  if (/\.(app|photoslibrary)$/.test(p)) return false;
+  return p.startsWith(h + "/") || p.startsWith("/Users/Shared/");
+}
+function selBox(path, size) {
+  if (!movable(path)) return '<span class="muted" title="App data or a system folder: not safe to move">🔒</span>';
+  return `<input type="checkbox" ${SEL.has(path)?"checked":""} onchange='toggleSel(${J(path)}, ${size}, this.checked)'>`;
+}
+function toggleSel(path, size, on) { on ? SEL.set(path, size) : SEL.delete(path); updateSel(); }
+function clearSel() { SEL.clear(); updateSel(); if (CUR) openFolder(CUR.path, false); renderBig(); }
+function updateSel() {
+  $("selbar").classList.toggle("hidden", SEL.size===0);
+  $("sel-count").textContent = SEL.size + (SEL.size===1?" item":" items") + " selected";
+  $("sel-size").textContent = human([...SEL.values()].reduce((a,b)=>a+b,0));
+}
+
+// ---------- big files ----------
+function fillCats() {
+  const cats = [...new Set(BIG.map(b=>b.category))].sort();
+  $("bf-cat").innerHTML = '<option value="">All</option>' + cats.map(c=>`<option>${esc(c)}</option>`).join("");
+}
+["bf-cat","bf-age","bf-min"].forEach(id => $(id).onchange = renderBig);
+function renderBig() {
+  if (!BIG.length) return;
+  const cat = $("bf-cat").value, age = +$("bf-age").value, min = +$("bf-min").value*1e6, now = Date.now()/1000;
+  const list = BIG.filter(b => (!cat || b.category===cat) && b.size>=min && (!age || now - Math.max(b.atime,b.mtime) > age*86400));
+  $("bf-total").textContent = `${list.length} files · ${human(list.reduce((a,b)=>a+b.size,0))}`;
+  $("bf-list").innerHTML = list.length ? `<table><thead><tr><th></th><th>File</th><th>Type</th><th class="num">Size</th><th class="num">Last opened</th><th></th></tr></thead><tbody>
+    ${list.slice(0,400).map(b=>`<tr><td style="width:26px">${selBox(b.path, b.size)}</td>
+      <td class="name" title="${esc(b.path)}"><b>${esc(b.name)}</b><div class="small muted name">${esc(short(b.path.slice(0,b.path.lastIndexOf("/"))))}</div></td>
+      <td class="small muted">${esc(b.category)}</td><td class="num"><b>${human(b.size)}</b></td>
+      <td class="num small muted">${ago(Math.max(b.atime,b.mtime))}</td>
+      <td class="num actions"><button class="btn" onclick='reveal(${J(b.path)})'>Finder</button></td></tr>`).join("")}</tbody></table>`
+    : '<div class="muted">No files match these filters.</div>';
+}
+
+// ---------- move dialog ----------
+let MOVE_DEST = null;
+async function openMove() {
+  await loadVolumes();
+  const checks = await api("/api/check", {paths:[...SEL.keys()]});
+  const bad = Object.entries(checks).filter(([,v])=>v);
+  const total = [...SEL.values()].reduce((a,b)=>a+b,0);
+  const ext = VOLS.filter(v=>!v.internal);
+  MOVE_DEST = (ext.find(v=>v.writable && v.free>total)||{}).path || null;
+  const body = $("move-body");
+  body.innerHTML = `<p><b>${SEL.size} item${SEL.size>1?"s":""}</b>, about <b>${human(total)}</b>. Files are copied, checked, and only then removed from your Mac.</p>
+    ${bad.length?`<div class="note bad">These can't be moved:<br>${bad.map(([p,why])=>`• ${esc(short(p))}: ${esc(why)}`).join("<br>")}</div>`:""}
+    <h3 style="font-size:14px">Choose a drive</h3>
+    ${ext.length ? ext.map(v=>{ const ok = v.writable && v.free>total;
+      return `<div class="vol ${ok?"":"off"} ${v.path===MOVE_DEST?"sel":""}" data-p="${esc(v.path)}" ${ok?`onclick="pickVol(this)"`:""}>
+        <div class="row"><b>💽 ${esc(v.name)}</b><span class="small muted">${esc(v.fstype)}</span><span class="spacer"></span><span class="small">${human(v.free)} free</span></div>
+        ${!v.writable?`<div class="small" style="color:var(--bad);margin-top:4px">${esc(v.note)}</div>`:v.free<=total?`<div class="small" style="color:var(--bad)">Not enough free space</div>`:""}</div>`;}).join("")
+      : '<div class="note warn">No external drive is plugged in.</div>'}
+    <h3 style="font-size:14px">After copying, the originals on this Mac should be…</h3>
+    <select id="mv-orig" style="width:100%"><option value="trash">Moved to Trash (safest; empty Trash later to free space)</option>
+      <option value="delete">Deleted right away (frees space now)</option><option value="keep">Kept (just make a copy)</option></select>
+    <p class="small muted">They'll go into <code>MacTidy-Offload/</code> on the drive, in the same folder layout as on your Mac.</p>
+    <div id="mv-progress"></div>
+    <div class="row" style="margin-top:16px"><span class="spacer"></span><button class="btn" onclick="$('move-dlg').close()">Cancel</button>
+      <button class="btn primary" id="mv-go" ${MOVE_DEST && !bad.length?"":"disabled"} onclick="doMove()">Move</button></div>`;
+  $("move-dlg").showModal();
+}
+function pickVol(el) { document.querySelectorAll(".vol").forEach(v=>v.classList.remove("sel")); el.classList.add("sel"); MOVE_DEST = el.dataset.p; $("mv-go").disabled = false; }
+async function doMove() {
+  $("mv-go").disabled = true;
+  try { await api("/api/move", {paths:[...SEL.keys()], dest: MOVE_DEST, original: $("mv-orig").value}); }
+  catch (e) { $("mv-progress").innerHTML = `<div class="note bad">${esc(e.message)}</div>`; $("mv-go").disabled=false; return; }
+  const tick = async () => {
+    const j = await api("/api/move/status");
+    const pct = j.total_bytes ? j.done_bytes/j.total_bytes*100 : 0;
+    $("mv-progress").innerHTML = `<div class="small">${j.state==="running"?"Copying "+esc(short(j.current||"")):"Finished"} · ${human(j.done_bytes)} of ${human(j.total_bytes)}</div>
+      <div class="progress"><span style="width:${j.state==="done"?100:pct}%"></span></div>
+      ${(j.results||[]).map(r=>`<div class="small" style="margin-top:6px">${r.ok?"✅":"❌"} ${esc(short(r.src))}<br><span class="muted">${esc(r.msg)}</span></div>`).join("")}`;
+    if (j.state === "running") return setTimeout(tick, 600);
+    const ok = j.results.filter(r=>r.ok);
+    toast(`Moved ${ok.length} of ${j.results.length} items`);
+    ok.forEach(r => SEL.delete(r.src)); updateSel();
+    BIG = BIG.filter(b => !ok.some(r => r.src===b.path)); renderBig();
+    if (CUR) openFolder(CUR.path, false); loadVolumes();
+  };
+  tick();
+}
+
+// ---------- RAM ----------
+async function loadMemory(force) {
+  try { MEM = await api("/api/memory"); } catch(e) { return; }
+  renderMemOverview(); renderMemTab();
+}
+function memBar(s) {
+  const t = s.total;
+  return `<div class="meter" style="height:16px">
+    <span style="width:${s.app/t*100}%;background:#3b82f6" title="Apps"></span>
+    <span style="width:${s.wired/t*100}%;background:#f59e0b" title="System (wired)"></span>
+    <span style="width:${s.compressed/t*100}%;background:#a855f7" title="Compressed"></span>
+    <span style="width:${Math.min(s.cached,t-s.used)/t*100}%;background:#94a3b8;opacity:.5" title="Cached files"></span></div>
+    <div class="legend"><span><i style="background:#3b82f6"></i>Apps ${human(s.app)}</span><span><i style="background:#f59e0b"></i>System ${human(s.wired)}</span>
+    <span><i style="background:#a855f7"></i>Compressed ${human(s.compressed)}</span><span><i style="background:#94a3b8"></i>Cached (reusable) ${human(s.cached)}</span></div>`;
+}
+function pressureNote(s) {
+  const swapBad = s.swap_used > s.total*0.25;
+  if (s.pressure==="critical") return `<div class="note bad"><b>Memory pressure is critical.</b> Your Mac is very short on RAM and is slowing down. Quit some apps below.</div>`;
+  if (s.pressure==="warning" || swapBad) return `<div class="note warn"><b>Your Mac is running low on RAM.</b> It's using ${human(s.swap_used)} of disk as overflow (swap), which is slow. Quitting idle apps marked <span class="pill warn">Close?</span> will help.</div>`;
+  return `<div class="note info">Memory is fine. macOS uses spare RAM for caching, so "used" looking high is normal.</div>`;
+}
+function renderMemOverview() {
+  const s = MEM.summary;
+  const pill = {normal:"good",warning:"warn",critical:"bad"}[s.pressure];
+  const top = MEM.apps.filter(a=>a.mine).slice(0,5);
+  $("ov-ram").innerHTML = `<div class="row"><h2 style="margin:0">Memory</h2><span class="pill ${pill}">Pressure: ${s.pressure}</span></div>
+    <div class="big" style="margin-top:8px">${human(s.used)} <span class="muted" style="font-size:15px;font-weight:400">used of ${human(s.total)}</span></div>
+    ${memBar(s)}${pressureNote(s)}
+    <div class="small" style="margin-top:12px">${top.map(a=>`<div class="row"><span>${esc(a.name)}</span><span class="spacer"></span><b>${human(a.mem)}</b></div>`).join("")}</div>
+    <button class="btn" style="margin-top:10px" onclick="showTab('ram')">See all apps →</button>`;
+}
+function spark(hist, total) {
+  if (hist.length < 2) return "";
+  const w=600, h=60, t0=hist[0].t, t1=hist[hist.length-1].t||t0+1;
+  const pts = hist.map(p=>`${((p.t-t0)/(t1-t0||1)*w).toFixed(1)},${(h-p.used/total*h).toFixed(1)}`).join(" ");
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+    <div class="small muted">Memory used since MacTidy opened</div>`;
+}
+function renderMemTab() {
+  const s = MEM.summary;
+  $("ram-summary").innerHTML = `<div class="row"><h2 style="margin:0">Memory</h2><span class="pill ${({normal:"good",warning:"warn",critical:"bad"})[s.pressure]}">Pressure: ${s.pressure}</span>
+      <span class="spacer"></span><span class="small muted">Swap used: ${human(s.swap_used)}</span></div>
+    <div class="big" style="margin:8px 0">${human(s.used)} <span class="muted" style="font-size:15px;font-weight:400">of ${human(s.total)}</span></div>
+    ${memBar(s)}${pressureNote(s)}<div style="margin-top:14px">${spark(MEM.history, s.total)}</div>`;
+  const mine = $("ram-mine").checked;
+  const apps = MEM.apps.filter(a => !mine || a.mine);
+  const max = apps.length ? apps[0].mem : 1;
+  $("ram-apps").innerHTML = `<table><thead><tr><th>App</th><th></th><th class="num">Memory</th><th class="num">CPU</th><th class="num">Processes</th><th></th></tr></thead><tbody>
+    ${apps.map(a=>`<tr><td class="name"><b>${esc(a.name)}</b> ${a.suggest?'<span class="pill warn">Close?</span>':""}</td>
+      <td><div class="sizebar"><span style="width:${a.mem/max*100}%"></span></div></td>
+      <td class="num"><b>${human(a.mem)}</b></td><td class="num small">${a.cpu}%</td><td class="num small muted">${a.count}</td>
+      <td class="num actions">${a.can_quit?`<button class="btn" onclick='quitApp(${J(a)}, false)'>Quit</button>
+        <button class="btn danger" title="Force quit: unsaved work is lost" onclick='quitApp(${J(a)}, true)'>Force</button>`:'<span class="small muted">system</span>'}</td></tr>`).join("")}</tbody></table>`;
+  $("ram-updated").textContent = "Updated " + new Date(MEM.time*1000).toLocaleTimeString();
+}
+$("ram-mine").onchange = renderMemTab;
+async function quitApp(a, force) {
+  const msg = force ? `Force quit ${a.name}? Any unsaved work in it will be lost.` : `Quit ${a.name}? It will ask you to save any unsaved work.`;
+  if (!confirm(msg)) return;
+  try { const r = await api("/api/quit", {pids:a.pids, bundle:a.bundle, name:a.name, force}); toast(r.message); }
+  catch (e) { toast(e.message, 6000); }
+  setTimeout(()=>loadMemory(true), 1500);
+}
+
+// ---------- history ----------
+async function loadHistory() {
+  const rows = await api("/api/history");
+  $("history").innerHTML = rows.length ? `<table><thead><tr><th>When</th><th>Was at</th><th>Now at</th><th class="num">Size</th></tr></thead><tbody>
+    ${rows.map(r=>`<tr><td class="small muted" style="white-space:nowrap">${esc(r.moved_at)}</td><td class="name small" title="${esc(r.original_path)}">${esc(short(r.original_path))}</td>
+      <td class="name small" title="${esc(r.new_path)}">${r.available?`<span class="link" onclick='reveal(${J(r.new_path)})'>${esc(r.new_path)}</span>`:`<span class="muted">${esc(r.new_path)} (drive not connected)</span>`}</td>
+      <td class="num">${human(r.bytes)}</td></tr>`).join("")}</tbody></table>` : '<div class="muted">Nothing moved yet.</div>';
+}
+
+// ---------- boot ----------
+(async () => {
+  INFO = await api("/api/info");
+  $("scan-root").value = INFO.home;
+  loadVolumes(); loadMemory();
+  setInterval(() => { if (!document.hidden) loadMemory(); }, 5000);
+  const st = await api("/api/scan/status");
+  if (st.state !== "idle") pollScan();
+})();
+</script>
+</body>
+</html>
