@@ -156,6 +156,11 @@ def bigfiles():
     return out
 
 
+CACHE_DIRS = {"Library/Caches": "Library/Caches", "Library/Developer/Xcode/DerivedData": "Library/Developer/Xcode/DerivedData",
+              ".gradle": ".gradle/caches", ".npm": ".npm/_cacache"}
+_clean = {"state": "idle"}
+
+
 def insights():
     def s(rel):
         return SIZES[HOME + "/" + rel][0]
@@ -170,6 +175,11 @@ def insights():
         {"path": HOME + "/Downloads", "label": "Downloads folder", "tip": "Old installers and downloads pile up here.", "size": s("Downloads")},
         {"path": HOME + "/.gradle", "label": "Gradle cache", "tip": "Safe to delete ~/.gradle/caches", "size": s(".gradle")},
     ]
+    for x in found:  # rows MacTidy offers to clear
+        key = {"/Library/Caches": "Library/Caches", "/Library/Developer/Xcode/DerivedData": "Library/Developer/Xcode/DerivedData",
+               "/.gradle": ".gradle"}.get(x["path"][len(HOME):])
+        if key:
+            x.update(clean=key, clean_path=HOME + "/" + CACHE_DIRS[key], clean_size=x["size"])
     found.sort(key=lambda x: x["size"], reverse=True)
     cats = [("Videos", 58.4), ("Photos & images", 26.1), ("Archives & disk images", 21.7), ("Developer", 17.9),
             ("Other", 44.6), ("Documents", 9.3), ("Music & audio", 6.0)]
@@ -260,7 +270,8 @@ class Demo:
 
     def get(self, path, q):
         if path == "/api/info":
-            return {"home": HOME, "version": self.version, "user": "alex", "demo": True}
+            return {"home": HOME, "version": self.version, "user": "alex", "demo": True,
+                    "cache_roots": {HOME + "/" + v: k for k, v in CACHE_DIRS.items()}}
         if path == "/api/volumes":
             return volumes(self.note_for)
         if path == "/api/scan/status":
@@ -277,10 +288,16 @@ class Demo:
             return _move
         if path == "/api/history":
             return history()
+        if path == "/api/clean/status":
+            return _clean
         return None
 
     def post(self, path, body):
-        global _move
+        global _move, _clean
+        if path == "/api/clean":
+            _clean = {"state": "done", "freed": 0, "skipped": 0, "current": "",
+                      "message": "Demo mode: nothing was actually deleted."}
+            return {"ok": True}
         if path in ("/api/scan", "/api/scan/cancel", "/api/reveal"):
             return {"ok": True}
         if path == "/api/check":

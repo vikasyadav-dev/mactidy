@@ -39,6 +39,8 @@ button.btn { cursor: pointer; }
 button.btn:hover { border-color: var(--accent); }
 button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
 button.danger { color: var(--bad); }
+button.danger-fill { background: var(--bad); color: #fff; border-color: var(--bad); }
+.cachebar { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 10px; border-radius: 10px; background: color-mix(in srgb, var(--good) 12%, transparent); }
 button:disabled { opacity: .5; cursor: default; }
 .meter { height: 12px; border-radius: 6px; background: var(--line); overflow: hidden; display: flex; }
 .meter > span { display: block; height: 100%; }
@@ -177,6 +179,7 @@ svg.spark { width: 100%; height: 70px; display: block; }
   <h2 style="margin-top:0">Move to an external drive</h2>
   <div id="move-body"></div>
 </dialog>
+<dialog id="clean-dlg"><div id="clean-body"></div></dialog>
 <div id="toast"></div>
 
 <script>
@@ -241,7 +244,7 @@ async function loadVolumes() {
 
 async function renderTopFolders() {
   const d = await api("/api/list?path="+encodeURIComponent(SCAN.root));
-  const items = d.items.slice(0, 6), max = items.length ? items[0].size : 1;
+  const items = d.items.filter(i => i.size > 0).slice(0, 6), max = items.length ? items[0].size : 1;
   TOP_HTML = `<h2 style="margin-top:18px">Biggest in ${esc(short(SCAN.root))}</h2><table><tbody>${items.map(it=>`<tr>
     <td class="name">${it.type==="folder"?ICON.folder:ICON.file}<span class="link" onclick='${it.type==="folder"?`openFolder(${J(it.path)})`:`reveal(${J(it.path)})`}'>${esc(it.name)}</span></td>
     <td><div class="sizebar" style="width:120px"><span style="width:${it.size/max*100}%"></span></div></td>
@@ -261,7 +264,8 @@ function renderInsights(data) {
     ${ins.length ? `<table><tbody>${ins.map(x=>`<tr>
       <td><b>${esc(x.label)}</b><div class="small muted">${esc(x.tip)}</div></td>
       <td class="small muted name">${x.path?`<span class="link" onclick='openFolder(${J(x.path)})'>${esc(short(x.path))}</span>`:""}</td>
-      <td class="num"><b>${human(x.size)}</b></td></tr>`).join("")}</tbody></table>` : '<div class="muted">Nothing unusual found.</div>'}
+      <td class="num"><b>${human(x.size)}</b></td>
+      <td class="num actions">${x.clean?`<button class="btn danger" title="Permanently delete ${esc(short(x.clean_path))}" onclick='clearCache(${J({key:x.clean, label:x.label, size:x.clean_size, where:x.clean_path})})'>${x.clean===".Trash"?"Empty":"Clear"}</button>`:""}</td></tr>`).join("")}</tbody></table>` : '<div class="muted">Nothing unusual found.</div>'}
     <div class="row" style="margin-top:14px"><button class="btn primary" onclick="openFolder(SCAN.root)">Browse folders by size →</button>
       <button class="btn" onclick="showTab('big')">See biggest files →</button></div>`;
 }
@@ -307,6 +311,12 @@ async function openFolder(path, switchTab = true) {
       `<span class="link" onclick='openFolder(${J(x)})'>${esc(i===0?(x===INFO.home?"Home folder":short(x)):x.split("/").pop())}</span> <span class="muted">›</span>`).join(" ")
     + `<span class="spacer"></span><span class="muted">${human(data.size)}</span>`;
   const max = data.items.length ? data.items[0].size : 1;
+  const roots = INFO.cache_roots || {};
+  const inCache = Object.keys(roots).some(r => data.path === r || data.path.startsWith(r + "/"));
+  const keep = INFO.cache_skip || [];
+  const delBtn = it => inCache && !keep.some(k => it.path === k || it.path.startsWith(k + "/")) ? `<button class="btn danger" title="Permanently delete" onclick='clearCache(${J({paths:[it.path], label:it.name, size:it.size, where:it.path})})'>Delete</button>` : "";
+  const bar = !inCache ? "" : `<div class="cachebar"><span>🧹 This is a cache folder. Apps rebuild what's here, so anything in it is safe to delete.</span><span class="spacer"></span>
+    ${roots[data.path] ? `<button class="btn danger" onclick='clearCache(${J({key:roots[data.path], label:"everything in "+short(data.path), size:data.size, where:data.path})})'>Clear all</button>` : ""}</div>`;
   let rows = data.items.map(it => `<tr>
     <td style="width:26px">${selBox(it.path, it.size)}</td>
     <td class="name">${it.type==="folder"?`${ICON.folder}<span class="link" onclick='openFolder(${J(it.path)})'>${esc(it.name)}</span>`:`${ICON.file}${esc(it.name)}`}</td>
@@ -314,10 +324,10 @@ async function openFolder(path, switchTab = true) {
     <td class="num"><b>${human(it.size)}</b></td>
     <td class="num small muted">${it.size/(data.size||1)*100>=1?(it.size/data.size*100).toFixed(0)+"%":"<1%"}</td>
     <td class="num small muted">${it.type==="folder"?it.files.toLocaleString()+" files":ago(it.atime)}</td>
-    <td class="num actions"><button class="btn" title="Show in Finder" onclick='reveal(${J(it.path)})'>Finder</button></td></tr>`).join("");
+    <td class="num actions"><button class="btn" title="Show in Finder" onclick='reveal(${J(it.path)})'>Finder</button> ${delBtn(it)}</td></tr>`).join("");
   if (data.small_folders_bytes) rows += `<tr><td></td><td class="muted"><span class="icon">⋯</span> smaller folders</td><td></td><td class="num muted">${human(data.small_folders_bytes)}</td><td colspan=3></td></tr>`;
-  $("listing").innerHTML = data.items.length ? `<table><thead><tr><th></th><th>Name</th><th></th><th class="num">Size</th><th class="num">Share</th><th class="num">Files / last opened</th><th></th></tr></thead><tbody>${rows}</tbody></table>
-    ${data.truncated?`<div class="small muted">…and ${data.truncated} smaller items</div>`:""}` : '<div class="muted">Empty folder.</div>';
+  $("listing").innerHTML = bar + (data.items.length ? `<table><thead><tr><th></th><th>Name</th><th></th><th class="num">Size</th><th class="num">Share</th><th class="num">Files / last opened</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+    ${data.truncated?`<div class="small muted">…and ${data.truncated} smaller items</div>`:""}` : '<div class="muted">Empty folder.</div>');
 }
 async function reveal(path) { try { await api("/api/reveal", {path}); } catch(e) { toast(e.message); } }
 
@@ -479,6 +489,35 @@ async function quitApp(a, force) {
   try { const r = await api("/api/quit", {pids:a.pids, bundle:a.bundle, name:a.name, force}); toast(r.message); }
   catch (e) { toast(e.message, 6000); }
   setTimeout(()=>loadMemory(true), 1500);
+}
+
+// ---------- clearing caches ----------
+function clearCache(o) {
+  const trash = o.key === ".Trash";
+  const what = trash ? "Everything in your Trash is deleted for good."
+    : "Apps rebuild their caches when they need them, so some may open a little slower the first time. For the best result, quit the apps first (browsers especially).";
+  $("clean-body").innerHTML = `<h2 style="margin-top:0">${trash ? "Empty the Trash?" : "Clear " + esc(o.label) + "?"}</h2>
+    <p>This permanently deletes <b>about ${human(o.size)}</b> in <span class="name">${esc(short(o.where))}</span>. It doesn't go to the Trash and can't be undone.</p>
+    <p class="small muted">${what}${o.key==="Library/Caches" ? " iCloud and sign-in caches are left alone." : ""}</p>
+    <div class="row" style="margin-top:16px"><span class="spacer"></span><button class="btn" onclick="$('clean-dlg').close()">Cancel</button>
+      <button class="btn danger-fill" onclick='runClear(${J({key:o.key, paths:o.paths})})'>Delete permanently</button></div>`;
+  $("clean-dlg").showModal();
+}
+async function runClear(req) {
+  try { await api("/api/clean", req); } catch (e) { $("clean-dlg").close(); return toast(e.message, 6000); }
+  $("clean-body").innerHTML = `<h2 style="margin-top:0">Clearing…</h2><div class="progress"><span style="width:100%;opacity:.4"></span></div><div class="small muted" id="clean-prog" style="margin-top:10px"></div>`;
+  let st;
+  while (true) {
+    st = await api("/api/clean/status");
+    if (st.state !== "running") break;
+    $("clean-prog").innerHTML = `${human(st.freed)} freed · <span class="name">${esc(short(st.current))}</span>`;
+    await new Promise(r => setTimeout(r, 500));
+  }
+  $("clean-body").innerHTML = `<h2 style="margin-top:0">${st.state === "done" ? "Done" : "Couldn't finish"}</h2><p>${esc(st.message)}</p>
+    <div class="row"><span class="spacer"></span><button class="btn primary" onclick="$('clean-dlg').close()">Close</button></div>`;
+  loadVolumes();
+  if (SCAN.root) { renderInsights(await api("/api/insights")); renderTopFolders(); }
+  if (CUR) openFolder(CUR.path, false);
 }
 
 // ---------- history ----------

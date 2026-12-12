@@ -72,12 +72,27 @@ KNOWN_HOGS = [
     ("Library/Mail", "Mail data", "Large attachments stored locally by Mail."),
     ("Movies", "Movies folder", "Videos are the easiest win to move to a drive."),
     ("Pictures", "Pictures folder", "Photos library can be moved to a drive (Photos > Settings)."),
-    (".npm", "npm cache", "Clear with: npm cache clean --force"),
-    (".gradle", "Gradle cache", "Safe to delete ~/.gradle/caches"),
+    (".npm", "npm cache", "Safe to clear; packages download again when needed."),
+    (".gradle", "Gradle cache", "Clearing removes ~/.gradle/caches; stop running builds first."),
     (".m2", "Maven repository", "Re-downloaded on demand."),
     ("anaconda3", "Anaconda", "Clean with: conda clean --all"),
     ("/opt/anaconda3", "Anaconda", "Clean with: conda clean --all"),
 ]
+
+# Hogs MacTidy can clear for you: hog -> folder whose *contents* get deleted.
+# Everything here is rebuilt or re-downloaded by the app that made it.
+CLEANABLE = {
+    "Library/Caches": "Library/Caches",
+    "Library/Developer/Xcode/DerivedData": "Library/Developer/Xcode/DerivedData",
+    ".npm": ".npm/_cacache",
+    ".gradle": ".gradle/caches",
+    ".Trash": ".Trash",
+}
+# Folders where you may delete single items from the Folders tab.
+CACHE_ROOTS = [os.path.join(HOME, v) for k, v in CLEANABLE.items() if k != ".Trash"]
+# Left alone in ~/Library/Caches: iCloud, sign-in and background-download state.
+CACHE_SKIP = {"CloudKit", "com.apple.bird", "com.apple.akd", "com.apple.nsurlsessiond",
+              "com.apple.containermanagerd", "com.apple.ap.adprivacyd"}
 
 
 def human(n):
@@ -231,6 +246,25 @@ class Scanner:
             self.small_rest.pop(p, None)
             stack.extend(self.children.pop(p, []))
 
+    def shrink(self, path, freed):
+        """Something under the scan was deleted: take its bytes off every parent."""
+        with self.lock:
+            parent = os.path.dirname(path)
+            if not os.path.lexists(path):
+                if path in self.children.get(parent, []):
+                    self.children[parent].remove(path)
+                elif parent in self.small_rest and os.path.isdir(parent):
+                    self.small_rest[parent] = max(0, self.small_rest[parent] - freed)
+                self._forget(path)
+            a = path
+            while True:
+                if a in self.dir_size:
+                    self.dir_size[a] = max(0, self.dir_size[a] - freed)
+                if a == self.root or a == os.path.dirname(a):
+                    break
+                a = os.path.dirname(a)
+            self.bytes_seen = max(0, self.bytes_seen - freed)
+
     def status(self):
         elapsed = (self.finished or time.time()) - self.started if self.started else 0
         return {
@@ -308,7 +342,13 @@ class Scanner:
                 continue  # under the scan but too small to be kept
             if size and size >= 100 * 1024 * 1024:
                 seen.add(p)
-                found.append({"path": p, "label": label, "tip": tip, "size": size})
+                item = {"path": p, "label": label, "tip": tip, "size": size}
+                target = CLEANABLE.get(rel)
+                if target and os.path.isdir(os.path.join(HOME, target)):
+                    item["clean"] = rel
+                    item["clean_path"] = os.path.join(HOME, target)
+                    item["clean_size"] = self.dir_size.get(item["clean_path"], size)
+                found.append(item)
         if self.node_modules[0] >= 100 * 1024 * 1024:
             found.append({"path": "", "label": "node_modules folders (%d)" % self.node_modules[1],
                           "tip": "Old JS projects: delete node_modules, reinstall with npm install when needed.",
@@ -536,6 +576,155 @@ class Mover:
 
 
 MOVER = Mover()
+
+
+def cache_root_for(path):
+    """The cache folder that holds this path, or None. Symlinked parents don't count."""
+    path = os.path.normpath(path)
+    for root in CACHE_ROOTS:
+        if path.startswith(root + os.sep):
+            if root == CACHE_ROOTS[0] and path[len(root) + 1:].split(os.sep)[0] in CACHE_SKIP:
+                return None  # iCloud / sign-in state: left alone
+            p = os.path.dirname(path)
+            while p != root:
+                if os.path.islink(p):
+                    return None
+                p = os.path.dirname(p)
+            return None if os.path.islink(root) else root
+    return None
+
+
+def delete_tree(path):
+    """Permanently delete a file or folder. Returns (bytes freed, items skipped).
+    Never follows symlinks; anything locked or protected is skipped, not forced."""
+    freed = skipped = 0
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return 0, 0
+    if not stat.S_ISDIR(st.st_mode):
+        try:
+            os.unlink(path)
+            return disk_bytes(st), 0
+        except OSError:
+            return 0, 1
+    for root, dirs, files in os.walk(path, topdown=False, onerror=lambda e: None):
+        for name in files + dirs:
+            full = os.path.join(root, name)
+            try:
+                st = os.lstat(full)
+                if stat.S_ISDIR(st.st_mode):
+                    os.rmdir(full)  # already emptied (or not: then skipped)
+                else:
+                    os.unlink(full)
+                    freed += disk_bytes(st)
+            except OSError:
+                if not os.path.isdir(full):
+                    skipped += 1           # a file macOS wouldn't let go of
+                else:
+                    try:
+                        os.listdir(full)   # not empty: its contents were counted already
+                    except OSError:
+                        skipped += 1       # a folder we couldn't even look inside
+    try:
+        os.rmdir(path)
+    except OSError:
+        pass
+    return freed, skipped
+
+
+class Cleaner:
+    """Clears caches (and the Trash) in the background."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.job = None
+
+    def status(self):
+        return self.job or {"state": "idle"}
+
+    def start(self, key=None, paths=None):
+        with self.lock:
+            if self.job and self.job["state"] == "running":
+                raise RuntimeError("Already clearing something")
+            if SCANNER.state == "running":
+                raise RuntimeError("Wait for the scan to finish first")
+            trash = False
+            if key:
+                if key not in CLEANABLE:
+                    raise ValueError("MacTidy can't clear that")
+                target = os.path.join(HOME, CLEANABLE[key])
+                label = next(lbl for rel, lbl, _ in KNOWN_HOGS if rel == key)
+                if key == ".Trash":
+                    trash, entries = True, [target]
+                else:
+                    if not os.path.isdir(target) or os.path.islink(target):
+                        raise ValueError("Nothing to clear")
+                    entries = [os.path.join(target, n) for n in os.listdir(target)
+                               if not (key == "Library/Caches" and n in CACHE_SKIP)]
+            else:
+                entries = []
+                for p in paths or []:
+                    p = os.path.normpath(p)
+                    if not cache_root_for(p):
+                        raise ValueError("MacTidy only deletes items inside cache folders, and leaves iCloud and sign-in caches alone: %s" % os.path.basename(p))
+                    entries.append(p)
+                if not entries:
+                    raise ValueError("Nothing selected")
+                label = os.path.basename(entries[0]) if len(entries) == 1 else "%d items" % len(entries)
+            self.job = {"state": "running", "label": label, "freed": 0, "skipped": 0,
+                        "current": "", "message": "", "started": time.time()}
+        threading.Thread(target=self._run, args=(entries, trash), daemon=True).start()
+
+    def _run(self, entries, trash):
+        job = self.job
+        try:
+            if trash:
+                self._empty_trash(entries[0])
+            else:
+                for p in entries:
+                    job["current"] = p
+                    freed, skipped = delete_tree(p)
+                    job["freed"] += freed
+                    job["skipped"] += skipped
+                    SCANNER.shrink(p, freed)
+            job["message"] = "Freed %s." % human(job["freed"])
+            if job["skipped"]:
+                job["message"] += (" %d item%s skipped: in use or protected by macOS."
+                                   % (job["skipped"], "" if job["skipped"] == 1 else "s"))
+            job["state"] = "done"
+        except Exception as e:
+            job["state"] = "error"
+            job["message"] = str(e)
+        job["current"] = ""
+
+    def _empty_trash(self, trash):
+        job = self.job
+        try:
+            names = os.listdir(trash)
+        except PermissionError:
+            names = None  # Terminal lacks Full Disk Access: ask Finder instead
+        if names is not None:
+            for n in names:
+                p = os.path.join(trash, n)
+                job["current"] = p
+                freed, skipped = delete_tree(p)
+                job["freed"] += freed
+                job["skipped"] += skipped
+                SCANNER.shrink(p, freed)
+            return
+        before = SCANNER.dir_size.get(trash, 0)
+        r = subprocess.run(["osascript", "-e", 'tell application "Finder" to empty trash'],
+                           capture_output=True, text=True, timeout=600)
+        if r.returncode != 0:
+            raise RuntimeError("Finder couldn't empty the Trash: " + (r.stderr.strip() or "unknown error")
+                               + " (allow MacTidy's Terminal to control Finder in System Settings"
+                               " › Privacy & Security › Automation)")
+        job["freed"] = before
+        SCANNER.shrink(trash, before)
+
+
+CLEANER = Cleaner()
 
 
 def history():
@@ -770,7 +959,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, res) if res is not None else self._send(404, {"error": "not found"})
         try:
             if u.path == "/api/info":
-                return self._send(200, {"home": HOME, "version": VERSION, "user": os.path.basename(HOME)})
+                return self._send(200, {"home": HOME, "version": VERSION, "user": os.path.basename(HOME),
+                                        "cache_roots": {os.path.join(HOME, v): k for k, v in CLEANABLE.items() if k != ".Trash"},
+                                        "cache_skip": sorted(os.path.join(CACHE_ROOTS[0], n) for n in CACHE_SKIP)})
             if u.path == "/api/volumes":
                 return self._send(200, volumes())
             if u.path == "/api/scan/status":
@@ -787,6 +978,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, MOVER.status())
             if u.path == "/api/history":
                 return self._send(200, history())
+            if u.path == "/api/clean/status":
+                return self._send(200, CLEANER.status())
         except Exception as e:
             return self._send(500, {"error": str(e)})
         return self._send(404, {"error": "not found"})
@@ -821,6 +1014,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"ok": True})
             if path == "/api/move":
                 MOVER.start(body.get("paths") or [], body.get("dest") or "", body.get("original") or "trash")
+                return self._send(200, {"ok": True})
+            if path == "/api/clean":
+                CLEANER.start(body.get("key"), body.get("paths"))
                 return self._send(200, {"ok": True})
             if path == "/api/check":
                 return self._send(200, {p: check_movable(p) for p in body.get("paths") or []})

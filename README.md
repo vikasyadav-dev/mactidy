@@ -29,6 +29,9 @@ MacTidy shows both in one simple page:
   **NTFS drives are read-only on macOS**, and FAT32 can't hold files over 4 GB.
 - **Usual suspects.** Points out caches, Xcode data, iPhone backups,
   `node_modules`, Docker images and other common space hogs.
+- **Clear caches in one click.** App caches, Xcode build data, npm and Gradle
+  caches get a **Clear** button, and the Trash an **Empty** button. Inside a
+  cache folder, each item gets its own **Delete** button.
 - **RAM & apps.** Memory use the way Activity Monitor counts it, with helper
   processes grouped under their app. Apps that use a lot of RAM while idle are
   marked **Close?**, and you can quit them from the list.
@@ -194,6 +197,27 @@ many folders it couldn't read.
 For safety, MacTidy refuses to move anything outside your home folder, anything
 inside `~/Library` (apps need those files), apps, and Photos libraries.
 
+## How clearing caches works
+
+Caches are files apps keep to load faster. Apps rebuild them when they need
+them, so clearing is safe, but the first launch afterwards may be a bit slower.
+
+| Button | What gets deleted |
+|---|---|
+| App caches › **Clear** | Everything inside `~/Library/Caches`, except iCloud and sign-in caches |
+| Xcode build data › **Clear** | Everything inside `~/Library/Developer/Xcode/DerivedData` |
+| npm cache › **Clear** | `~/.npm/_cacache` (packages are downloaded again when needed) |
+| Gradle cache › **Clear** | `~/.gradle/caches` (stop running builds first) |
+| Trash › **Empty** | Everything in your Trash |
+
+- MacTidy always shows how much will be deleted and asks first.
+- Cleared files are **deleted for good**, not moved to the Trash: that is what
+  frees the space.
+- It only deletes inside the folders above. It never follows links out of them,
+  and it skips anything macOS won't let go of, instead of forcing it.
+- Quit apps (especially browsers) before clearing their caches for the best
+  result.
+
 ## FAQ
 
 **My external drive shows "Read-only".** It's probably formatted as NTFS
@@ -214,8 +238,10 @@ Finder's "Get Info".
 - The server only listens on `127.0.0.1`, so other computers can't reach it.
 - Every API call needs a random token created at launch, and requests with a
   foreign `Host` header are refused, so websites you visit can't control it.
-- It never deletes anything without a verified copy first, unless you pick
-  "Deleted right away" and confirm.
+- It never deletes a file it moves without a verified copy first, unless you
+  pick "Deleted right away" and confirm.
+- The only other things it deletes are caches and the Trash, and only after
+  you confirm (see [How clearing caches works](#how-clearing-caches-works)).
 - It only quits processes that belong to you, and never quits core macOS
   processes.
 
