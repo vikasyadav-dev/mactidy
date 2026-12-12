@@ -27,19 +27,99 @@ No install, no dependencies, no accounts, nothing leaves your Mac.
 
 ## Run it
 
-You need the Python 3 that comes with macOS. (If `python3` asks to install the
-developer tools the first time, click Install.)
+### What you need
+
+- A Mac running macOS 11 (Big Sur) or later.
+- Python 3, which comes with macOS. To check, open **Terminal** (press
+  `Cmd + Space`, type *Terminal*, press Return) and run `python3 --version`.
+  If macOS offers to install the "command line developer tools", click
+  **Install**, wait for it to finish, and run the command again.
+
+Nothing else needs installing: no `pip install` and no Homebrew.
+
+### 1. Get the code (one time)
+
+**Option A: with git** (recommended, because updating later is one command):
 
 ```bash
-git clone https://github.com/<you>/mactidy.git
-cd mactidy
+cd ~
+git clone https://github.com/vikas-appdev/mactidy.git
+```
+
+**Option B: without git.** On the GitHub page click **Code › Download ZIP**,
+then double-click the ZIP in your Downloads folder. Move the `mactidy-main`
+folder somewhere handy, such as your home folder, and rename it to `mactidy`.
+
+### 2. Start MacTidy
+
+```bash
+cd ~/mactidy
 python3 mactidy.py
 ```
 
-Your browser opens at `http://127.0.0.1:8765`. Press `Ctrl+C` in the
-Terminal to stop it.
+Your browser opens MacTidy at `http://127.0.0.1:8765`. If it doesn't, copy the
+address printed in Terminal into your browser. Keep the Terminal window open
+while you use MacTidy.
 
-Options: `--port 9000` to use another port, `--no-browser` to not open a tab.
+### 3. Use it
+
+1. On **Overview**, click **Scan my home folder**. A first scan takes about a
+   minute for a well-used Mac.
+2. Open **Folders** or **Big files** to see what's taking space. Click a
+   folder to go into it, or **Finder** to show an item in Finder.
+3. Tick what you want to move and click **Move to drive…**, then pick your
+   external drive.
+4. Open **RAM & apps** to see which apps use the most memory, and quit the
+   ones you don't need.
+
+### 4. Stop it
+
+Press `Ctrl + C` in the Terminal window, or just close it.
+
+### Start it again later
+
+Every time you want to use MacTidy, open Terminal and run:
+
+```bash
+python3 ~/mactidy/mactidy.py
+```
+
+Tip: to start it by typing just `mactidy`, add a shortcut to your shell once:
+
+```bash
+echo 'alias mactidy="python3 ~/mactidy/mactidy.py"' >> ~/.zshrc
+```
+
+Then open a new Terminal window and type `mactidy`.
+
+### Update to the latest version
+
+If you used git:
+
+```bash
+cd ~/mactidy && git pull
+```
+
+If you downloaded the ZIP, download it again and replace the folder. Your move
+history is kept in `~/.mactidy/`, so it isn't lost.
+
+### Options
+
+| Option | What it does |
+| --- | --- |
+| `--port 9000` | Use another port, for example if 8765 is taken |
+| `--no-browser` | Don't open a browser tab automatically |
+
+### If something goes wrong
+
+- **"command not found: python3"** or a prompt to install developer tools:
+  install them as described under *What you need*.
+- **It opened on port 8766 (or higher) instead of 8765**: another program, or
+  another copy of MacTidy, is using port 8765. MacTidy picks the next free
+  port by itself. Close any extra copies you don't need.
+- **The page shows "bad token" or stops responding** after you restart
+  MacTidy: reload the browser tab.
+- **"N folders were off-limits"**: see the next section.
 
 ### See every folder (optional)
 
