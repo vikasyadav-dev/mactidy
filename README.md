@@ -9,7 +9,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
-  <img alt="MacTidy overview: free disk space, memory pressure, drives, and the biggest space hogs" src="docs/screenshots/overview.png">
+  <img alt="MacTidy overview: free disk space, memory pressure, drives, and the biggest space hogs with Clear buttons" src="docs/screenshots/overview.png">
 </picture>
 
 Finder doesn't tell you which folder is taking up space, and Activity Monitor
@@ -64,6 +64,14 @@ Pick a drive, and choose what happens to the originals. Drives that can't take
 files, such as NTFS, are greyed out with an explanation.
 
 ![Move dialog with a writable exFAT drive selected and a read-only NTFS drive explained](docs/screenshots/move-to-drive.png)
+
+### Clear caches in one click
+
+App caches, Xcode build data, npm and Gradle caches get a **Clear** button on
+the Overview, and the Trash an **Empty** button. Inside a cache folder you can
+delete one app's cache at a time, or clear it all.
+
+![The ~/Library/Caches folder with a "safe to delete" note, a Clear all button, and a Delete button per app](docs/screenshots/clear-caches.png)
 
 ### Find the apps eating your RAM
 

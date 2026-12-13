@@ -173,13 +173,15 @@ def insights():
         {"path": HOME + "/Library/Developer/CoreSimulator", "label": "iOS Simulators", "tip": "Remove old ones with: xcrun simctl delete unavailable", "size": s("Library/Developer/CoreSimulator")},
         {"path": "", "label": "node_modules folders (2)", "tip": "Old JS projects: delete node_modules, reinstall with npm install when needed.", "size": s("Projects/web-app/node_modules") + s("Projects/old-portfolio/node_modules")},
         {"path": HOME + "/Downloads", "label": "Downloads folder", "tip": "Old installers and downloads pile up here.", "size": s("Downloads")},
-        {"path": HOME + "/.gradle", "label": "Gradle cache", "tip": "Safe to delete ~/.gradle/caches", "size": s(".gradle")},
+        {"path": HOME + "/.gradle", "label": "Gradle cache", "tip": "Clearing removes ~/.gradle/caches; stop running builds first.", "size": s(".gradle")},
+        {"path": HOME + "/.npm", "label": "npm cache", "tip": "Safe to clear; packages download again when needed.", "size": s(".npm")},
+        {"path": HOME + "/.Trash", "label": "Trash", "tip": "Empty the Trash to actually free this space.", "size": int(4.6 * GB)},
     ]
     for x in found:  # rows MacTidy offers to clear
         key = {"/Library/Caches": "Library/Caches", "/Library/Developer/Xcode/DerivedData": "Library/Developer/Xcode/DerivedData",
-               "/.gradle": ".gradle"}.get(x["path"][len(HOME):])
+               "/.gradle": ".gradle", "/.npm": ".npm", "/.Trash": ".Trash"}.get(x["path"][len(HOME):])
         if key:
-            x.update(clean=key, clean_path=HOME + "/" + CACHE_DIRS[key], clean_size=x["size"])
+            x.update(clean=key, clean_path=HOME + "/" + CACHE_DIRS.get(key, key), clean_size=x["size"])
     found.sort(key=lambda x: x["size"], reverse=True)
     cats = [("Videos", 58.4), ("Photos & images", 26.1), ("Archives & disk images", 21.7), ("Developer", 17.9),
             ("Other", 44.6), ("Documents", 9.3), ("Music & audio", 6.0)]
